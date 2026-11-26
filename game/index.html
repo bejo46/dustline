@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DUSTLINE — a crop-duster flight game</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #79a6d8; height: 100%;
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  #scene { position: fixed; inset: 0; display: block; }
+  .panel { position: fixed; z-index: 5; color: #eaf4ff; background: rgba(10, 26, 44, 0.78);
+    border: 1px solid rgba(150, 200, 255, 0.45); border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,20,50,.35), inset 0 0 18px rgba(40,110,200,.25); }
+  /* flight instruments, top left */
+  #gauges { top: 14px; left: 14px; display: flex; gap: 8px; padding: 8px 10px; }
+  .gauge { text-align: center; min-width: 74px; }
+  .gauge .lab { font-size: 10px; letter-spacing: 2px; color: #9fd0ff; }
+  .gauge .val { font-family: "Consolas", "Menlo", monospace; font-size: 27px; font-weight: 700;
+    color: #ffd94d; text-shadow: 0 0 8px rgba(255,190,40,.55); line-height: 1.05; }
+  .gauge .unit { font-size: 9px; letter-spacing: 1px; color: #9fd0ff; }
+  /* day clock, top right */
+  #daybox { top: 14px; right: 14px; padding: 8px 14px; text-align: center; }
+  #daybox .lab { font-size: 10px; letter-spacing: 2px; color: #9fd0ff; }
+  #clock { font-family: "Consolas", monospace; font-size: 27px; font-weight: 700; color: #ffe9a8;
+    text-shadow: 0 0 8px rgba(255,200,60,.5); line-height: 1.05; }
+  #daybar { width: 148px; height: 6px; background: rgba(255,255,255,.18); border-radius: 3px; margin-top: 5px; }
+  #dayfill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffd94d, #ff8c42); border-radius: 3px; }
+  /* mission / target field, bottom centre */
+  #mission { left: 50%; transform: translateX(-50%); bottom: 16px; width: 430px; padding: 9px 16px 11px;
+    text-align: center; }
+  #mission .lab { font-size: 10px; letter-spacing: 2px; color: #9fd0ff; }
+  #fieldline { font-size: 19px; font-weight: 700; color: #ffffff; margin: 1px 0 5px; }
+  #fieldline b { color: #ffd94d; }
+  #covbar { height: 11px; background: rgba(255,255,255,.16); border-radius: 6px; overflow: hidden; }
+  #covfill { height: 100%; width: 0%; background: linear-gradient(90deg, #7fe06a, #c6f24e); }
+  #msg { min-height: 17px; margin-top: 5px; font-size: 13.5px; color: #ffe9a8; }
+  /* tanks and hull, bottom left */
+  #tanks { left: 14px; bottom: 16px; padding: 10px 14px; width: 218px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  .bar-row .lab { width: 46px; font-size: 10px; letter-spacing: 1.5px; color: #9fd0ff; }
+  .bar { flex: 1; height: 10px; background: rgba(255,255,255,.15); border-radius: 5px; overflow: hidden; }
+  .bar > div { height: 100%; }
+  #tankfill { background: #7fe06a; width: 100%; }
+  #fuelfill { background: #ffb340; width: 100%; }
+  #hullfill { background: #ff6a5e; width: 100%; }
+  .bar-row .pct { width: 38px; text-align: right; font-family: Consolas, monospace; font-size: 12px; color: #fff; }
+  /* score, bottom right */
+  #scorebox { right: 14px; bottom: 16px; padding: 9px 16px; text-align: right; }
+  #scorebox .lab { font-size: 10px; letter-spacing: 2px; color: #9fd0ff; }
+  #score { font-family: Consolas, monospace; font-size: 25px; font-weight: 700; color: #fff; line-height: 1.1; }
+  #acres { font-size: 12.5px; color: #cfe6ff; }
+  /* centre warning */
+  #warn { position: fixed; z-index: 6; left: 50%; top: 24%; transform: translateX(-50%);
+    font-size: 30px; font-weight: 800; letter-spacing: 3px; color: #ff5347;
+    text-shadow: 0 2px 0 #5e0f08, 0 0 22px rgba(255,60,40,.6); display: none; }
+  #warn.amber { color: #ffb340; text-shadow: 0 2px 0 #5e3a08, 0 0 22px rgba(255,160,40,.6); }
+  /* overlays */
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 38%, rgba(30,80,150,.30), rgba(6,20,40,.72)); }
+  .card { text-align: center; color: #fff; max-width: 640px; padding: 34px 46px;
+    background: rgba(8, 24, 44, .82); border: 1px solid rgba(150,200,255,.4); border-radius: 14px;
+    box-shadow: 0 12px 50px rgba(0,10,30,.6); }
+  .card h1 { margin: 0 0 2px; font-size: 54px; letter-spacing: 6px; color: #ffd94d;
+    text-shadow: 0 3px 0 #9a6206, 0 0 30px rgba(255,190,40,.35); }
+  .card h2 { margin: 0 0 12px; font-size: 17px; font-weight: 600; color: #bfe0ff; letter-spacing: 1px; }
+  .card p { font-size: 15px; line-height: 1.5; color: #dceeff; margin: 8px 0; }
+  .card .keys { font-size: 13.5px; color: #a9cdf5; line-height: 1.75; }
+  .card .keys b { color: #fff; background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.3);
+    border-radius: 4px; padding: 0 6px; font-family: Consolas, monospace; font-weight: 600; }
+  .card .go { margin-top: 16px; font-size: 16.5px; font-weight: 700; color: #ffd94d; letter-spacing: 1px;
+    animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  #endcard { display: none; }
+  .stat { display: flex; justify-content: space-between; gap: 40px; font-size: 16px; margin: 4px 30px;
+    border-bottom: 1px dashed rgba(160,205,255,.25); padding: 3px 0; }
+  .stat b { font-family: Consolas, monospace; color: #ffd94d; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="gauges" class="panel">
+  <div class="gauge"><div class="lab">ALT</div><div class="val" id="g-alt">0</div><div class="unit">FEET</div></div>
+  <div class="gauge"><div class="lab">SPD</div><div class="val" id="g-spd">0</div><div class="unit">KNOTS</div></div>
+  <div class="gauge"><div class="lab">HDG</div><div class="val" id="g-hdg">000</div><div class="unit">DEGREES</div></div>
+</div>
+
+<div id="daybox" class="panel">
+  <div class="lab">WORKDAY</div>
+  <div id="clock">06:00</div>
+  <div id="daybar"><div id="dayfill"></div></div>
+</div>
+
+<div id="tanks" class="panel">
+  <div class="bar-row"><div class="lab">TANK</div><div class="bar"><div id="tankfill"></div></div><div class="pct" id="tankpct">100%</div></div>
+  <div class="bar-row"><div class="lab">FUEL</div><div class="bar"><div id="fuelfill"></div></div><div class="pct" id="fuelpct">100%</div></div>
+  <div class="bar-row"><div class="lab">HULL</div><div class="bar"><div id="hullfill"></div></div><div class="pct" id="hullpct">100%</div></div>
+</div>
+
+<div id="mission" class="panel">
+  <div class="lab">TARGET FIELD</div>
+  <div id="fieldline">—</div>
+  <div id="covbar"><div id="covfill"></div></div>
+  <div id="msg">Line up low over a field and hold SPACE to spray.</div>
+</div>
+
+<div id="scorebox" class="panel">
+  <div class="lab">SCORE</div>
+  <div id="score">0</div>
+  <div id="acres">0.0 acres · 0/5 fields</div>
+</div>
+
+<div id="warn"></div>
+
+<div id="startcard" class="overlay">
+  <div class="card">
+    <h1>DUSTLINE</h1>
+    <h2>One workday. Five fields. A yellow crop-duster with your name on it.</h2>
+    <p>Dust every target field to <b>92%</b> before the clock runs out at 18:00.
+       Spray low and slow — high passes drift away. Watch the windmills, give the
+       bird flocks a wide berth, and roll down the farm strip to refill your
+       tank and fuel.</p>
+    <p class="keys">
+      <b>↑</b><b>↓</b> pitch &nbsp; <b>←</b><b>→</b> bank &amp; turn &nbsp; <b>Shift</b>/<b>Ctrl</b> throttle<br>
+      <b>Space</b> hold to spray &nbsp; <b>C</b> cockpit / chase camera &nbsp; <b>M</b> sound &nbsp; <b>R</b> new day
+    </p>
+    <div class="go">CLICK OR PRESS ENTER TO FLY</div>
+  </div>
+</div>
+
+<div id="endcard" class="overlay">
+  <div class="card">
+    <h1 id="end-title">DAY DONE</h1>
+    <h2 id="end-sub">The sun is down over the valley.</h2>
+    <div class="stat"><span>Fields dusted</span><b id="end-fields">0 / 5</b></div>
+    <div class="stat"><span>Acres covered</span><b id="end-acres">0.0</b></div>
+    <div class="stat"><span>Hull remaining</span><b id="end-hull">100%</b></div>
+    <div class="stat"><span>Final score</span><b id="end-score">0</b></div>
+    <div class="go">PRESS R TO FLY ANOTHER DAY</div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
